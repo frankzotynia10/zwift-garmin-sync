@@ -1,0 +1,23 @@
+# Garmin login tokens -- never commit
+.garmin_tokens/
+*.bak
+
+# Local settings (holds your Garmin email) and runtime state
+sync_config.json
+.sync_state.json
+.watch_state.json
+.watch_stop
+.zwift_online_marker
+*.lock
+*.tmp
+auto_sync.log
+auto_sync.log.old
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# old one-off repair scripts and logs (contain Garmin activity IDs) -- local only
+archive/
