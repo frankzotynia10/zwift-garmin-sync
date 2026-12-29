@@ -32,7 +32,7 @@ import sync_common as sc  # noqa: E402
 
 # Bump on every release pushed to GitHub (shown in the title bar and the
 # bottom-right corner; the update dialog shows the old -> new number).
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 
 SYNC_SCRIPT = os.path.join(HERE, "garmin_replace_sync.py")
 ICON_FILE = os.path.join(HERE, "sync_icon.ico")
@@ -390,6 +390,12 @@ def run_gui() -> None:
     class App(tk.Tk):
         def __init__(self) -> None:
             super().__init__()
+            # Hide before anything is drawn, so a tray start never flashes the
+            # window. After an update the user is at the window, so show it.
+            self.start_hidden = "--after-update" not in sys.argv and (
+                "--tray" in sys.argv or bool(sc.CFG.get("start_in_tray")))
+            if self.start_hidden:
+                self.withdraw()
             self.title(f"Zwift → Garmin Sync  v{APP_VERSION}")
             self.tray = None
             self.watch_thread: threading.Thread | None = None
@@ -418,7 +424,7 @@ def run_gui() -> None:
             self._last_watch_status = None
             self._tick_autosync()
             self.after(3000, lambda: self.check_updates(quiet=True))
-            self.after(200, self.start_tray)
+            self.after(200, self._first_tray)
             self.after(1000, self._watch_show_requests)
             # auto-sync now lives in this app (v1.3); move older setups over
             for note in migrate_legacy_setup():
@@ -426,10 +432,17 @@ def run_gui() -> None:
             if autosync_enabled():
                 self.start_watch_thread()
             self.after(20000, self._daily)
-            if "--tray" in sys.argv:  # started hidden (e.g. from Windows startup)
-                self.after(300, self.hide_to_tray)
 
         # ---------- tray ----------
+        def _first_tray(self) -> None:
+            ok = False
+            try:
+                ok = self.start_tray()
+            finally:
+                # no tray icon to click: leave a taskbar button instead
+                if self.start_hidden and not ok and self.state() == "withdrawn":
+                    self.iconify()
+
         def start_tray(self) -> bool:
             """Tray icon (needs pystray + Pillow). Returns False if they're missing."""
             if self.tray is not None:
@@ -494,7 +507,7 @@ def run_gui() -> None:
             if not self.start_tray():
                 return
             self.withdraw()
-            if not self._told_about_tray and "--tray" not in sys.argv:
+            if not self._told_about_tray and not self.start_hidden:
                 self._told_about_tray = True
                 threading.Thread(target=lambda: sc._toast(
                     "Still running in the tray",
@@ -1754,6 +1767,7 @@ def run_gui() -> None:
     # after an update can take over from the instance that's closing.
     import time
     lock = sc.FileLock(".gui.lock")
+    show_flag = os.path.join(sc.data_dir(), ".gui_show")
     tries = 20 if "--after-update" in sys.argv else 1
     for i in range(tries):
         if lock.acquire():
@@ -1761,12 +1775,18 @@ def run_gui() -> None:
         if i + 1 < tries:
             time.sleep(0.5)
     else:
+        if "--tray" in sys.argv:  # a second startup entry: already running, leave it hidden
+            return
         try:
-            with open(os.path.join(sc.data_dir(), ".gui_show"), "w"):
+            with open(show_flag, "w"):
                 pass
         except OSError:
             pass
         return
+    try:
+        os.remove(show_flag)  # left over from a copy that closed before reading it
+    except OSError:
+        pass
     try:
         App().mainloop()
     finally:

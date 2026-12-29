@@ -17,7 +17,7 @@ After an online Zwift ride, `garmin_replace_sync.py` deletes the copy Zwift auto
 
 Double-click it, or run `pythonw sync_gui.pyw`. The version number is in the title bar and the bottom-right corner.
 
-**Tray:** the bike icon sits in the system tray while the app runs. Closing the window hides it to the tray, where it keeps checking your Garmin login every hour and runs auto-sync. You can turn this off in Settings with "Close button hides to tray". If the login fails, the icon gets a red **!** badge. Click the icon to open the window. Right-click it for Check Garmin login now, **Fix rides not in sync…**, Check for updates, or **Quit** (the only way to close the app fully; it asks first if auto-sync is on). Opening the app again while it's in the tray brings the existing window back instead of starting a second copy. `pythonw sync_gui.pyw --tray` starts it hidden in the tray. The tray needs `pystray` and `Pillow`; if they're missing, the app offers to install them.
+**Tray:** the bike icon sits in the system tray while the app runs. Closing the window hides it to the tray, where it keeps checking your Garmin login every hour and runs auto-sync. You can turn this off in Settings with "Close button hides to tray". If the login fails, the icon gets a red **!** badge. Click the icon to open the window. Right-click it for Check Garmin login now, **Fix rides not in sync…**, Check for updates, or **Quit** (the only way to close the app fully; it asks first if auto-sync is on). Opening the app again while it's in the tray brings the existing window back instead of starting a second copy. To start it hidden in the tray every time, however it's launched, tick **Start hidden in the tray** in Settings; `pythonw sync_gui.pyw --tray` does the same for one launch. The tray needs `pystray` and `Pillow`; if they're missing, the app offers to install them.
 
 | Panel | What it shows |
 |---|---|
@@ -28,7 +28,7 @@ Double-click it, or run `pythonw sync_gui.pyw`. The version number is in the tit
 | **Rides — last 30 days** | Each local `.fit` file matched against Garmin. The summary line counts each kind. See the table below. Select rows (Ctrl/Shift-click) and click **Fix selected…**. If rides need fixing while the app is in the tray, you get one reminder a day. |
 | **Check for updates** | Pulls the latest version from GitHub (`C:\scripts` must be a git checkout) and restarts the app. The button changes to **⬆ Update available (n)** when there's something new. It only fast-forwards, so if files were edited on the PC it stops and tells you instead of overwriting them. |
 | **☾ Dark mode** | Switches between light and dark themes. |
-| **Settings…** | Paths, Windows toasts, close-to-tray, and how old device copies must be before tidy-up. Also **📱 Phone alerts…** and **Tidy up now**. Saved to `sync_config.json`, which the sync script also reads. |
+| **Settings…** | Paths, Windows toasts, close-to-tray, start in the tray, and how old device copies must be before tidy-up. Also **📱 Phone alerts…** and **Tidy up now**. Saved to `sync_config.json`, which the sync script also reads. |
 
 ### Ride statuses
 

@@ -42,6 +42,7 @@ DEFAULTS: dict[str, Any] = {
     "windows_toast": True,
     "dark_mode": False,
     "close_to_tray": True,
+    "start_in_tray": False,
     # recycle device copies (*_modified.fit) older than this many days; 0 = off
     "tidy_after_days": 30,
 }
@@ -60,6 +61,7 @@ CONFIG_LABELS = {
     "windows_toast": "Windows toast alerts",
     "dark_mode": "Dark mode",
     "close_to_tray": "Close button hides to tray",
+    "start_in_tray": "Start hidden in the tray",
     "tidy_after_days": "Recycle device copies after (days, 0 = off)",
 }
 
