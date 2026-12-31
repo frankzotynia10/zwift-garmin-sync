@@ -842,7 +842,7 @@ def run_gui() -> None:
             self.btn_sync.pack(side="left")
             ttk.Button(b, text="History", command=self.show_history).pack(side="left", padx=6)
 
-            # footer: packed before the rides and log so a small window never pushes it off
+            # footer
             foot = ttk.Frame(self, padding=(10, 0, 10, 8))
             foot.pack(side="bottom", fill="x")
             self.tray_var = tk.BooleanVar(value=start_in_tray_setting())
@@ -853,7 +853,6 @@ def run_gui() -> None:
 
             # rides
             mid = ttk.Frame(self, padding=(10, 0, 10, 0))
-            mid.pack(fill="both", expand=True)
             hdr = ttk.Frame(mid)
             hdr.pack(fill="x", pady=(4, 4))
             ttk.Label(hdr, text="Rides — last 30 days", style="Head.TLabel").pack(side="left")
@@ -887,7 +886,8 @@ def run_gui() -> None:
 
             # log
             bot = ttk.Frame(self, padding=10)
-            bot.pack(fill="both")
+            bot.pack(side="bottom", fill="both")
+            mid.pack(fill="both", expand=True)  # last: the ride list gives way first in a small window
             lh = ttk.Frame(bot)
             lh.pack(fill="x", pady=(0, 4))
             ttk.Label(lh, text="Log", style="Head.TLabel").pack(side="left")
