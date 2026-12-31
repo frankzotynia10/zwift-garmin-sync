@@ -15,7 +15,6 @@ Usage:
     py garmin_pipeline_test.py "C:\\path\\to\\some_modified.fit"
 """
 
-import os
 import sys
 
 import keyring
