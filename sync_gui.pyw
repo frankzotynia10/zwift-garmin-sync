@@ -32,7 +32,7 @@ import sync_common as sc  # noqa: E402
 
 # Bump on every release pushed to GitHub (shown in the title bar and the
 # bottom-right corner; the update dialog shows the old -> new number).
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 
 SYNC_SCRIPT = os.path.join(HERE, "garmin_replace_sync.py")
 ICON_FILE = os.path.join(HERE, "sync_icon.ico")
@@ -233,6 +233,13 @@ def autosync_enabled() -> bool:
     return os.path.exists(sc.startup_shortcut())
 
 
+def start_in_tray_setting() -> bool:
+    """What the 'Start hidden in the tray' checkbox shows. Until it's been
+    chosen, auto-sync's Windows startup is what starts the app hidden."""
+    chosen = sc.CFG.get("start_in_tray")
+    return autosync_enabled() if chosen is None else bool(chosen)
+
+
 def _make_shortcut(lnk: str, args: str, desc: str) -> None:
     ps = (
         "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('" + lnk.replace("'", "''") + "'); "
@@ -257,7 +264,7 @@ def enable_autosync() -> tuple[bool, str]:
                        "Zwift -> Garmin Sync (tray + auto-sync)")
     except Exception as e:
         return False, str(e)
-    return True, "Auto-sync on: the app now starts in the tray when you log in and syncs after online rides."
+    return True, "Auto-sync on: the app now starts when you log in and syncs after online rides."
 
 
 def disable_autosync() -> tuple[bool, str]:
@@ -392,8 +399,9 @@ def run_gui() -> None:
             super().__init__()
             # Hide before anything is drawn, so a tray start never flashes the
             # window. After an update the user is at the window, so show it.
+            chosen = sc.CFG.get("start_in_tray")
             self.start_hidden = "--after-update" not in sys.argv and (
-                "--tray" in sys.argv or bool(sc.CFG.get("start_in_tray")))
+                "--tray" in sys.argv if chosen is None else bool(chosen))
             if self.start_hidden:
                 self.withdraw()
             self.title(f"Zwift → Garmin Sync  v{APP_VERSION}")
@@ -782,6 +790,12 @@ def run_gui() -> None:
                 self.after(10, lambda: self.dark_titlebar(d, True))
             return d
 
+        def toggle_start_in_tray(self) -> None:
+            on = self.tray_var.get()
+            sc.CFG["start_in_tray"] = on
+            sc.save_config(sc.CFG)
+            self.log("Next start: hidden in the tray." if on else "Next start: the window opens.")
+
         # ---------- layout ----------
         def _card(self, parent, title: str):
             outer = ttk.Frame(parent, style="Card.TFrame", padding=(0, 0))
@@ -828,6 +842,15 @@ def run_gui() -> None:
             self.btn_sync.pack(side="left")
             ttk.Button(b, text="History", command=self.show_history).pack(side="left", padx=6)
 
+            # footer: packed before the rides and log so a small window never pushes it off
+            foot = ttk.Frame(self, padding=(10, 0, 10, 8))
+            foot.pack(side="bottom", fill="x")
+            self.tray_var = tk.BooleanVar(value=start_in_tray_setting())
+            ttk.Checkbutton(foot, text="Start hidden in the tray", variable=self.tray_var,
+                            command=self.toggle_start_in_tray).pack(side="left")
+            self.version_label = ttk.Label(foot, text=f"v{APP_VERSION}", style="Small.TLabel")
+            self.version_label.pack(side="right")
+
             # rides
             mid = ttk.Frame(self, padding=(10, 0, 10, 0))
             mid.pack(fill="both", expand=True)
@@ -835,11 +858,13 @@ def run_gui() -> None:
             hdr.pack(fill="x", pady=(4, 4))
             ttk.Label(hdr, text="Rides — last 30 days", style="Head.TLabel").pack(side="left")
             self.summary = ttk.Label(hdr, text="", style="Small.TLabel")
-            self.summary.pack(side="left", padx=12)
             self.btn_upload = ttk.Button(hdr, text="Fix selected…", width=30, command=self.fix_selected)
             self.btn_upload.pack(side="right")
             self.btn_compare = ttk.Button(hdr, text="Compare with Garmin", command=self.compare)
             self.btn_compare.pack(side="right", padx=6)
+            self.btn_delete = ttk.Button(hdr, text="Delete…", command=self.delete_selected)
+            self.btn_delete.pack(side="right")
+            self.summary.pack(side="left", padx=12)  # last, so it's what gets cut when space is short
 
             cols = ("when", "source", "garmin", "status")
             tv = ttk.Treeview(mid, columns=cols, show="headings", selectmode="extended", height=10)
@@ -856,6 +881,7 @@ def run_gui() -> None:
             tv.pack(side="left", fill="both", expand=True)
             sb.pack(side="left", fill="y")
             tv.bind("<<TreeviewSelect>>", lambda e: self._update_buttons())
+            tv.bind("<Delete>", lambda e: self.delete_selected())
             self.tree = tv
             self.rows: dict[str, dict] = {}
 
@@ -877,8 +903,6 @@ def run_gui() -> None:
                                   font=("Consolas", 9), relief="flat", borderwidth=0,
                                   highlightthickness=1, highlightcolor="#3a3d43", highlightbackground="#888")
             self.logbox.pack(fill="both", expand=True)
-            self.version_label = ttk.Label(bot, text=f"v{APP_VERSION}", style="Small.TLabel")
-            self.version_label.pack(anchor="e", pady=(4, 0))
 
             def fill_version():
                 commit = git_commit()
@@ -914,6 +938,10 @@ def run_gui() -> None:
                 label = f"Fix {len(kinds)} rides…"
             self.btn_upload.configure(text=label,
                                       state="normal" if kinds and "fix" not in self.busy else "disabled")
+            n = len(self.selected_rides())
+            self.btn_delete.configure(text=f"Delete ({n})…" if n > 1 else "Delete…",
+                                      state="normal" if n and not self.busy & {"fix", "sync", "delete"}
+                                      else "disabled")
 
         # ---------- Garmin token ----------
         def render_token(self) -> None:
@@ -1186,6 +1214,7 @@ def run_gui() -> None:
                 text, color = "○ Auto-sync OFF — only the AHK hotkey syncs", GREY
             self.z_auto.configure(text=text, foreground=color, wraplength=300)
             self.btn_auto.configure(text="Auto-sync: ON" if alive else "Auto-sync: OFF")
+            self.tray_var.set(start_in_tray_setting())  # follows auto-sync until it's been chosen
             # a sync the watcher ran just finished -> refresh the panels
             if self._last_watch_status == "syncing" and status != "syncing":
                 self.render_last_run()
@@ -1304,7 +1333,8 @@ def run_gui() -> None:
             else:
                 if not messagebox.askyesno(
                         "Turn on auto-sync?",
-                        "This app will start hidden in the tray when you log in to Windows, and whenever Zwift "
+                        "This app will start when you log in to Windows (hidden in the tray, unless you've "
+                        "unticked 'Start hidden in the tray'), and whenever Zwift "
                         "closes after an ONLINE ride it runs the sync for you (same as the hotkey).\n\n"
                         "OFFLINE rides are never sent to Garmin.\n\nYou can keep using the AHK hotkey: if both "
                         "fire, only one sync runs, and a second one sees the ride is already done.", parent=self):
@@ -1432,7 +1462,8 @@ def run_gui() -> None:
                 if not start:
                     status += "  (no start time in FIT)"
                 iid = self.tree.insert("", "end", values=(f"{when:%a %d %b  %H:%M}", src, garmin_txt, status), tags=(tag,))
-                self.rows[iid] = {"ride": r, "fix": fix, "dup_ids": dup_ids}
+                self.rows[iid] = {"ride": r, "fix": fix, "dup_ids": dup_ids,
+                                  "on_garmin": None if garmin_acts is None else bool(matches)}
             # Garmin rides with no local file
             if garmin_acts is not None:
                 for a in garmin_acts:
@@ -1614,6 +1645,46 @@ def run_gui() -> None:
                 self.after(3000, self.compare)
             self.bg("fix", work, done)
 
+        def selected_rides(self) -> list[dict]:
+            """Selected rows that have a local file ('Garmin only' rows don't)."""
+            return [self.rows[i] for i in self.tree.selection() if self.rows.get(i, {}).get("ride")]
+
+        def delete_selected(self) -> None:
+            picked = self.selected_rides()
+            if not picked or self.busy & {"fix", "sync", "delete"}:
+                return
+            paths = [r["ride"]["path"] for r in picked]
+            names = [r["ride"]["name"] for r in picked]
+            shown = "\n".join(f"• {n}" for n in names[:10]) + (f"\n• … and {len(names) - 10} more"
+                                                             if len(names) > 10 else "")
+            msg = (f"Move {len(names)} ride file(s) to the Recycle Bin, with any device copies?\n\n{shown}\n\n"
+                   "Garmin Connect isn't touched: a ride that's on Garmin stays there and will show here as "
+                   "'Garmin only'.")
+            not_there = sum(r["on_garmin"] is False for r in picked)
+            unknown = sum(r["on_garmin"] is None for r in picked)
+            if not_there:
+                msg += f"\n\n⚠ {not_there} of these aren't on Garmin."
+            if unknown:
+                msg += f"\n\n⚠ {unknown} of these haven't been compared with Garmin yet, so they may not be there."
+            if not messagebox.askyesno("Delete ride files?", msg, icon="warning", default="no", parent=self):
+                return
+
+            def done(files, err):
+                if err:
+                    messagebox.showerror("Couldn't delete", str(err), parent=self)
+                else:
+                    self.log(f"Moved {len(files)} file(s) to the Recycle Bin: {', '.join(names)}")
+                # drop the rows now, in case Garmin can't be reached for the compare below
+                for iid, row in list(self.rows.items()):
+                    if row.get("ride") and not os.path.exists(row["ride"]["path"]):
+                        self.tree.delete(iid)
+                        del self.rows[iid]
+                self._update_buttons()
+                # passing `then` makes it wait for a compare already under way, which
+                # may have listed the files before they were deleted
+                self.compare(quiet=True, then=lambda: None)
+            self.bg("delete", lambda: sc.recycle_rides(paths), done)
+
         # ---------- settings / scheduler ----------
         def settings_dialog(self) -> None:
             d = self.toplevel("Settings")
@@ -1622,8 +1693,8 @@ def run_gui() -> None:
             vars_ = {}
             for i, (key, label) in enumerate(sc.CONFIG_LABELS.items()):
                 ttk.Label(f, text=label).grid(row=i, column=0, sticky="w", pady=3)
-                if isinstance(sc.DEFAULTS[key], bool):
-                    v = tk.BooleanVar(value=bool(sc.CFG[key]))
+                if key == "start_in_tray" or isinstance(sc.DEFAULTS[key], bool):
+                    v = tk.BooleanVar(value=start_in_tray_setting() if key == "start_in_tray" else bool(sc.CFG[key]))
                     ttk.Checkbutton(f, variable=v).grid(row=i, column=1, sticky="w")
                 else:
                     v = tk.StringVar(value=str(sc.CFG[key]))
@@ -1639,7 +1710,10 @@ def run_gui() -> None:
 
             def save(close=True):
                 for k, v in vars_.items():
+                    if k == "start_in_tray" and v.get() == start_in_tray_setting():
+                        continue  # untouched: don't turn "not chosen yet" into a choice
                     sc.CFG[k] = v.get()
+                self.tray_var.set(start_in_tray_setting())
                 sc.save_config(sc.CFG)
                 self.log("Settings saved.")
                 if close:

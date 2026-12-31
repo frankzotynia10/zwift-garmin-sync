@@ -42,7 +42,9 @@ DEFAULTS: dict[str, Any] = {
     "windows_toast": True,
     "dark_mode": False,
     "close_to_tray": True,
-    "start_in_tray": False,
+    # True / False = always / never start hidden. None = not chosen yet: hidden
+    # only when Windows starts the app (the auto-sync shortcut passes --tray)
+    "start_in_tray": None,
     # recycle device copies (*_modified.fit) older than this many days; 0 = off
     "tidy_after_days": 30,
 }
@@ -279,6 +281,32 @@ def _recycle(paths: list[str]) -> None:
     rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
     if rc != 0:
         raise OSError(f"Recycle Bin move failed (code {rc})")
+
+
+def ride_files(path: str) -> list[str]:
+    """A ride's original .fit plus any device copies made from it."""
+    folder, name = os.path.split(path)
+    prefix = os.path.splitext(name)[0].lower() + "_modified"
+    copies = [n for n in os.listdir(folder) if n.lower().startswith(prefix) and n.lower().endswith(".fit")]
+    return [p for p in [path] + [os.path.join(folder, n) for n in sorted(copies)] if os.path.exists(p)]
+
+
+def recycle_rides(paths: list[str]) -> list[str]:
+    """Moves rides (originals + device copies) to the Recycle Bin. Holds the
+    sync lock, so a ride can't be removed while a sync is using it."""
+    lock = FileLock(".sync.lock")
+    if not lock.acquire():
+        raise RuntimeError("A sync is running right now. Try again when it has finished.")
+    try:
+        files = [f for p in paths for f in ride_files(p)]
+        if files:
+            _recycle(files)
+        left = [os.path.basename(f) for f in files if os.path.exists(f)]
+        if left:
+            raise RuntimeError("Windows didn't remove:\n" + "\n".join(left))
+        return files
+    finally:
+        lock.release()
 
 
 def tidy_candidates(days: int) -> list[str]:
