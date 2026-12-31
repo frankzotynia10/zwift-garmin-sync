@@ -1,0 +1,35 @@
+name: Windows checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install packages
+        run: python -m pip install --disable-pip-version-check garminconnect fitparse keyring pystray pillow ruff
+      - name: Check for code errors
+        run: ruff check --isolated --select E9,F garmin_pipeline_test.py garmin_replace_sync.py sync_common.py sync_gui.pyw tests/windows_smoke.py
+      - name: Window opens, ride goes to the Recycle Bin
+        run: python tests/windows_smoke.py delete
+      - name: Windows startup opens hidden in the tray
+        run: python tests/windows_smoke.py tray
+      - name: Unticked, Windows startup opens the window
+        run: python tests/windows_smoke.py tray-off
