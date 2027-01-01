@@ -533,13 +533,20 @@ def save_password(pw: str, email: str | None = None) -> None:
 
 # ---- Zwift side ------------------------------------------------------
 
+LIVE_HOSTS = r"C:\Windows\System32\drivers\etc\hosts"
+
+
 def zwift_mode() -> str:
     """'online' | 'offline' | 'unknown' -- by comparing the live hosts
-    file with the two copies the .bat switchers use."""
-    live = r"C:\Windows\System32\drivers\etc\hosts"
+    file with the two copies the .bat switchers use. A PC with neither
+    copy was never set up for offline rides, so it's online, unless its
+    hosts file redirects Zwift anyway."""
     try:
-        with open(live, "rb") as f:
+        with open(LIVE_HOSTS, "rb") as f:
             cur = f.read().strip()
+        if not any(os.path.exists(CFG[f"hosts_{m}"]) for m in ("online", "offline")):
+            active = [line.split(b"#")[0].lower() for line in cur.splitlines()]
+            return "unknown" if any(b"zwift" in line for line in active) else "online"
         for mode in ("online", "offline"):
             p = CFG[f"hosts_{mode}"]
             if os.path.exists(p):
@@ -559,13 +566,13 @@ def switch_zwift_mode(target: str) -> tuple[bool, str]:
     file, flush DNS. Switching to online also touches the online marker
     so the post-ride sync only looks at rides from now on."""
     assert target in ("online", "offline")
+    if not os.path.exists(CFG[f"hosts_{target}"]):  # check first: the switch closes Zwift
+        return False, f"{CFG[f'hosts_{target}']} doesn't exist, so this PC isn't set up to switch Zwift to {target}."
     bat = os.path.join(HERE, f"zwift-{target}.bat")
     if os.path.exists(bat):
         inner = f'/c "{bat}"'
     else:
         src = CFG[f"hosts_{target}"]
-        if not os.path.exists(src):
-            return False, f"Neither {bat} nor {src} exists."
         inner = (f'/c taskkill /F /IM ZwiftLauncher.exe & taskkill /F /IM ZwiftApp.exe & '
                  f'copy /Y "{src}" C:\\Windows\\System32\\drivers\\etc\\hosts & ipconfig /flushdns')
     ps = ("Start-Process -FilePath cmd.exe -ArgumentList '" + inner.replace("'", "''") +
