@@ -32,7 +32,7 @@ import sync_common as sc  # noqa: E402
 
 # Bump on every release pushed to GitHub (shown in the title bar and the
 # bottom-right corner; the update dialog shows the old -> new number).
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 
 SYNC_SCRIPT = os.path.join(HERE, "garmin_replace_sync.py")
 ICON_FILE = os.path.join(HERE, "sync_icon.ico")
