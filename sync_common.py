@@ -123,7 +123,8 @@ def now_iso() -> str:
 
 
 def record_run(result: str, message: str, **extra: Any) -> None:
-    """result: ok | warn | error. Keeps the last 30 runs."""
+    """result: ok | warn | error | unconfirmed (uploaded, but Garmin couldn't
+    be asked whether it arrived). Keeps the last 30 runs."""
     entry = {"time": now_iso(), "result": result, "message": message, **extra}
     history = load_state().get("run_history", [])
     history = ([entry] + history)[:30]
@@ -430,6 +431,58 @@ def send_ntfy(message: str, title: str = "Zwift → Garmin sync") -> bool:
     except Exception as e:
         print(f"[notify] ntfy failed: {e}")
         return False
+
+
+# ---- matching rides with Garmin, and checking an upload arrived --------
+
+MATCH_TOLERANCE_SEC = 180     # how close Garmin's start time must be to the local file's
+CONFIRM_ATTEMPTS = 10         # Garmin takes a moment to process an upload
+CONFIRM_INTERVAL_SEC = 20     # ~3 minutes total before giving up
+
+
+def matching_rides(activities: list[dict[str, Any]] | None,
+                   ride_start: datetime.datetime) -> list[dict[str, Any]]:
+    """The cycling activities that started when this ride did."""
+    out = []
+    for act in activities or []:
+        try:
+            start = datetime.datetime.strptime(act.get("startTimeGMT") or "", "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        type_key = (act.get("activityType") or {}).get("typeKey", "")
+        if (abs((start - ride_start).total_seconds()) <= MATCH_TOLERANCE_SEC
+                and ("cycling" in type_key or "virtual_ride" in type_key)):
+            out.append(act)
+    return out
+
+
+def is_zwift_copy(act: dict[str, Any]) -> bool:
+    return str(act.get("manufacturer") or "").upper() == "ZWIFT"
+
+
+def confirm_upload(garmin: Any, ride_start: datetime.datetime | None, search_limit: int = 20,
+                   attempts: int = CONFIRM_ATTEMPTS) -> tuple[str, str | None]:
+    """Looks for the device copy on Garmin after an upload. Read-only.
+
+    Returns ("found", activity id), ("missing", None) if Garmin answered and
+    the ride isn't there, or ("unknown", None) if Garmin couldn't be asked."""
+    if ride_start is None:
+        return "unknown", None
+    answered = False
+    for attempt in range(1, attempts + 1):
+        try:
+            acts = matching_rides(garmin.get_activities(0, search_limit), ride_start)
+            answered = True
+            for act in acts:
+                if not is_zwift_copy(act):
+                    return "found", str(act["activityId"])
+            print(f"[verify] attempt {attempt}/{attempts}: not on Garmin yet")
+        except Exception as e:
+            answered = False  # only the latest answer counts
+            print(f"[verify] attempt {attempt}/{attempts}: couldn't ask Garmin ({e})")
+        if attempt < attempts:
+            time.sleep(CONFIRM_INTERVAL_SEC)
+    return ("missing" if answered else "unknown"), None
 
 
 # ---- Garmin token health ---------------------------------------------

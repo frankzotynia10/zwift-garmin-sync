@@ -25,8 +25,12 @@ with no replacement uploaded):
   - Upload retries with backoff too -- this is the one moment where
     failure is genuinely bad, since the original is already gone by
     then.
-  - If upload still fails after retries, an ntfy alert fires with the
-    local file path so it's a quick manual repair, not a mystery.
+  - After the upload it looks for the device copy on Garmin, and only
+    reports success once it's there. Garmin accepts a file before
+    processing it, so a clean upload call doesn't prove the ride arrived.
+  - If the upload fails after retries or the ride never shows up, an
+    ntfy alert fires with the local file path so it's a quick manual
+    repair, not a mystery.
 
 Status/alerts: every outcome is written to .sync_state.json (next to
 the token folder) for sync_gui.py, and login failures are caught and
@@ -60,7 +64,8 @@ import time
 import fitparse
 from garminconnect import Garmin
 
-from sync_common import CFG, FileLock, garmin_email, record_run, record_token_check, update_state
+from sync_common import (CFG, FileLock, confirm_upload, garmin_email, is_zwift_copy, matching_rides,
+                         record_run, record_token_check, update_state)
 from sync_common import notify as _notify
 
 # ---- config ----------------------------------------------------------
@@ -80,7 +85,6 @@ FIT_FILE_FAKER_EXE = CFG["fit_file_faker_exe"]
 
 POLL_INTERVAL_SEC = 20
 POLL_MAX_ATTEMPTS = 15        # ~5 minutes total before giving up
-MATCH_TOLERANCE_SEC = 180     # how close Garmin's synced start time must be to the local file's
 
 DELETE_RETRY_ATTEMPTS = 3
 RETRY_WAIT_SEC = 5
@@ -168,23 +172,14 @@ def find_zwift_activity(garmin: Garmin, ride_start: datetime.datetime,
     -- before this check, re-running the sync deleted the device copy
     and uploaded it again."""
     for attempt in range(attempts):
-        activities = garmin.get_activities(0, search_limit)
         zwift_id = None
-        for act in activities:
-            act_start_str = act.get("startTimeGMT")
-            if not act_start_str:
-                continue
-            act_start = datetime.datetime.strptime(act_start_str, "%Y-%m-%d %H:%M:%S")
-            delta = abs((act_start - ride_start).total_seconds())
-            if delta <= MATCH_TOLERANCE_SEC:
-                type_key = (act.get("activityType") or {}).get("typeKey", "")
-                if "cycling" in type_key or "virtual_ride" in type_key:
-                    activity_id = str(act["activityId"])
-                    maker = str(act.get("manufacturer") or "").upper()
-                    print(f"[match] activityId={activity_id} start={act_start_str} type={type_key} manufacturer={maker or '?'}")
-                    if maker != "ZWIFT":
-                        return ALREADY_REPLACED
-                    zwift_id = zwift_id or activity_id
+        for act in matching_rides(garmin.get_activities(0, search_limit), ride_start):
+            activity_id = str(act["activityId"])
+            print(f"[match] activityId={activity_id} start={act['startTimeGMT']} "
+                  f"manufacturer={act.get('manufacturer') or '?'}")
+            if not is_zwift_copy(act):
+                return ALREADY_REPLACED
+            zwift_id = zwift_id or activity_id
         if zwift_id:
             return zwift_id
         if attempt + 1 < attempts:
@@ -246,8 +241,13 @@ def _mfa_fallback():
     raise MfaRequired("MFA required but running unattended")
 
 
+_exit_code = 0
+
+
 def _finish(result: str, message: str, alert: str | None = None, **extra) -> None:
     """Records the outcome for the GUI, and sends the alert if given."""
+    global _exit_code
+    _exit_code = 1 if result in ("error", "unconfirmed") else 0  # the GUI's "Fix selected" reads this
     record_run(result, message, **extra)
     if alert:
         notify(alert)
@@ -343,7 +343,14 @@ def main() -> None:
 
     # Step 4: upload the replacement, with retry
     print(f"[upload] uploading {modified_path}...")
-    if not safe_upload(garmin, modified_path):
+    uploaded = safe_upload(garmin, modified_path)
+
+    # Step 5: check it arrived. Also after a failed upload: a timeout can
+    # hide an upload that went through, and uploading it again by hand
+    # would only leave a duplicate.
+    print("[verify] looking for the device copy on Garmin...")
+    status, new_id = confirm_upload(garmin, ride_start, max(search_limit, 20))
+    if status != "found" and not uploaded:
         print("[error] upload failed after retries -- activity is ORPHANED, needs manual repair")
         _finish("error", f"URGENT: deleted {activity_id} but upload failed. Upload {modified_path} manually.",
                 f"Garmin replace-sync: URGENT -- deleted activityId={activity_id} but upload failed after retries. "
@@ -351,8 +358,26 @@ def main() -> None:
                 fit=fit_path, activity_id=activity_id, orphaned=modified_path)
         return
 
-    print(f"[done] replaced Zwift-synced activity with {modified_path}")
-    _finish("ok", f"Replaced Zwift-synced activity {activity_id} with device copy.",
+    if status == "missing":
+        print("[error] upload was accepted but the ride never appeared on Garmin -- needs manual repair")
+        _finish("error", f"URGENT: deleted {activity_id} and uploaded the device copy, but it never appeared on "
+                         f"Garmin. Check Garmin Connect, and upload {modified_path} if the ride isn't there.",
+                f"Garmin replace-sync: URGENT -- upload FAILED to appear on Garmin after deleting "
+                f"activityId={activity_id}. Check Garmin Connect, and upload {modified_path} if the ride isn't there.",
+                fit=fit_path, activity_id=activity_id, orphaned=modified_path)
+        return
+    if status == "unknown":
+        print("[warn] uploaded, but couldn't ask Garmin whether the ride arrived")
+        _finish("unconfirmed", f"Uploaded the device copy, but couldn't check that it's on Garmin. Check Garmin "
+                               f"Connect, and upload {modified_path} if the ride isn't there.",
+                f"Garmin replace-sync: uploaded the ride, but the check that it arrived FAILED. Check Garmin "
+                f"Connect, and upload {modified_path} if the ride isn't there.",
+                fit=fit_path, activity_id=activity_id, orphaned=modified_path)
+        return
+
+    update_state(last_uploaded_id=new_id)
+    print(f"[done] replaced Zwift-synced activity with {modified_path} (activityId={new_id})")
+    _finish("ok", f"Replaced Zwift-synced activity {activity_id} with device copy {new_id}, confirmed on Garmin.",
             "Garmin replace-sync: done -- ride now shows as a real device, should count toward Challenges.",
             fit=fit_path, activity_id=activity_id)
 
@@ -370,3 +395,4 @@ if __name__ == "__main__":
         main()
     finally:
         lock.release()
+    sys.exit(_exit_code)

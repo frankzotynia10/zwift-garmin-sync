@@ -26,9 +26,11 @@ jobs:
       - name: Install packages
         run: python -m pip install --disable-pip-version-check garminconnect fitparse keyring pystray pillow ruff
       - name: Check for code errors
-        run: ruff check --isolated --select E9,F garmin_pipeline_test.py garmin_replace_sync.py sync_common.py sync_gui.pyw tests/windows_smoke.py tests/test_zwift_mode.py
+        run: ruff check --isolated --select E9,F garmin_pipeline_test.py garmin_replace_sync.py sync_common.py sync_gui.pyw tests/windows_smoke.py tests/test_zwift_mode.py tests/test_confirm_upload.py
       - name: Online or offline is read correctly
         run: python tests/test_zwift_mode.py
+      - name: An upload only counts once the ride is on Garmin
+        run: python tests/test_confirm_upload.py
       - name: Window opens, ride goes to the Recycle Bin
         run: python tests/windows_smoke.py delete
       - name: Windows startup opens hidden in the tray
