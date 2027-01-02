@@ -24,7 +24,7 @@ Double-click it, or run `pythonw sync_gui.pyw`. The version number is in the tit
 | **Garmin login** | Whether the saved tokens still work. It checks them live but never uses your password, so it can't trigger MFA. **Re-login to Garmin…** logs in from scratch with your saved password (or one you type in) and pops up a box for the MFA code. After a successful re-login, the app compares your rides and offers to fix any that were missed while the login was broken. |
 | **Zwift** | Online or offline mode, read from the hosts file, and whether Zwift is running. **Switch to OFFLINE / ONLINE** flips the mode in one click. Windows asks for admin permission because it edits the hosts file, and Zwift is closed if it's running. A PC without the `hosts.online` / `hosts.offline` copies counts as online. |
 | **Auto-sync** (Zwift panel) | **Auto-sync: ON** makes the app start when you log on to Windows (a Startup-folder shortcut, no admin needed) and watch Zwift. When Zwift closes after an **online** ride, it runs the sync. Offline rides are logged as "not synced" and left alone. **Auto-sync log** shows the log (`auto_sync.log` next to the token folder). A run lock means only one sync runs at a time, so the AHK hotkey can stay. |
-| **Last sync run** | The result of the last unattended run. **History** lists the last 30 runs, and **Run sync now…** runs the sync by hand. |
+| **Last sync run** | The result of the last unattended run. It says Success only once the device copy is found on Garmin. **History** lists the last 30 runs, and **Run sync now…** runs the sync by hand. |
 | **Rides — last 30 days** | Each local `.fit` file matched against Garmin. The summary line counts each kind. See the table below. Select rows (Ctrl/Shift-click) and click **Fix selected…**, or **Delete…** (or the Delete key) to move the ride's local file and its device copies to the Recycle Bin after a confirmation. Deleting never touches Garmin Connect. If rides need fixing while the app is in the tray, you get one reminder a day. |
 | **Check for updates** | Pulls the latest version from GitHub (`C:\scripts` must be a git checkout) and restarts the app. The button changes to **⬆ Update available (n)** when there's something new. It only fast-forwards, so if files were edited on the PC it stops and tells you instead of overwriting them. |
 | **☾ Dark mode** | Switches between light and dark themes. |
@@ -44,7 +44,7 @@ Double-click it, or run `pythonw sync_gui.pyw`. The version number is in the tit
 
 ## Alerts
 
-- **Windows toast** with the bike icon, from the hourly login check or when the post-ride sync fails.
+- **Windows toast** with the bike icon, from the hourly login check or when the post-ride sync fails or the uploaded ride never shows up on Garmin.
 - **Phone push (ntfy).** In Settings → **📱 Phone alerts…**, install the free ntfy app, scan the QR code (or type the topic), and click **Save & send test**. The topic name is random, so only someone who knows it can read the alerts. Failures arrive as high priority. The QR code needs `qrcode`; the dialog offers to install it.
 - The Garmin card turns red and says when the failures started.
 
@@ -60,7 +60,7 @@ Nothing to do: click **Update**. If auto-sync was on, the old separate watcher i
 
 ## Files
 
-- `garmin_replace_sync.py`: the post-ride sync. It skips `*_modified.fit` and `inProgressActivity.fit`, and never deletes a ride that is already a device copy on Garmin. `--fit <file>` replaces one specific ride, and `--quiet` turns off alerts. A login failure (e.g. MFA needed) is caught and alerted, and the Zwift copy is left untouched.
+- `garmin_replace_sync.py`: the post-ride sync. It skips `*_modified.fit` and `inProgressActivity.fit`, and never deletes a ride that is already a device copy on Garmin. `--fit <file>` replaces one specific ride, and `--quiet` turns off alerts. A login failure (e.g. MFA needed) is caught and alerted, and the Zwift copy is left untouched. After uploading, it looks for the device copy on Garmin for about 3 minutes and alerts you if the ride never shows up.
 - `sync_common.py`: shared config, state (`.sync_state.json` next to the token folder), alerts, token checks and tidy-up.
 - `sync_gui.pyw`: the app.
 - `sync_icon.ico` / `sync_icon.png`: the app's icon. Keep them next to `sync_gui.pyw`.

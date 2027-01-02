@@ -32,13 +32,13 @@ import sync_common as sc  # noqa: E402
 
 # Bump on every release pushed to GitHub (shown in the title bar and the
 # bottom-right corner; the update dialog shows the old -> new number).
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
 
 SYNC_SCRIPT = os.path.join(HERE, "garmin_replace_sync.py")
 ICON_FILE = os.path.join(HERE, "sync_icon.ico")
 ICON_PNG = os.path.join(HERE, "sync_icon.png")
 TASK_NAME = "GarminTokenCheck"
-MATCH_TOLERANCE_SEC = 180
+MATCH_TOLERANCE_SEC = sc.MATCH_TOLERANCE_SEC
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -1354,8 +1354,8 @@ def run_gui() -> None:
                                "The sync script records each run here (from this version on).")
                 return
             t = parse_iso(run.get("time"))
-            color = {"ok": GREEN, "warn": AMBER}.get(run.get("result"), RED)
-            head = {"ok": "Success", "warn": "Nothing done"}.get(run.get("result"), "Failed")
+            color = {"ok": GREEN, "warn": AMBER, "unconfirmed": AMBER}.get(run.get("result"), RED)
+            head = {"ok": "Success", "warn": "Nothing done", "unconfirmed": "Not confirmed"}.get(run.get("result"), "Failed")
             text = f"{t:%a %d %b %H:%M} ({fmt_ago(t)})\n{run.get('message', '')}" if t else run.get("message", "")
             self._set_card(self.s_bar, self.s_big, self.s_detail, color, head, text)
 
@@ -1598,8 +1598,18 @@ def run_gui() -> None:
                     if not os.path.exists(path):
                         raise RuntimeError(f"fit-file-faker ran but {path} was not created")
                 g.upload_activity(path)
-                sc.record_run("ok", f"Manual upload from GUI: {os.path.basename(path)}", fit=ride["path"])
-                self.log(f"  uploaded {os.path.basename(path)}")
+                name = os.path.basename(path)
+                self.log(f"  uploaded {name}, checking that it's on Garmin (up to 3 minutes)…")
+                status, new_id = sc.confirm_upload(g, ride["start_utc"], 100)
+                if status == "found":
+                    sc.record_run("ok", f"Manual upload from GUI: {name}, confirmed on Garmin", fit=ride["path"])
+                    self.log(f"  on Garmin as {new_id}")
+                    return
+                problem = ("it never appeared on Garmin" if status == "missing"
+                           else "couldn't check that it's on Garmin")
+                sc.record_run("error" if status == "missing" else "unconfirmed",
+                              f"Manual upload from GUI: {name} was sent, but {problem}", fit=ride["path"])
+                raise RuntimeError(f"{name} was sent, but {problem}")
 
             def run_dedupe(ride, ids, g):
                 for aid in ids:
